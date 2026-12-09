@@ -31,8 +31,10 @@ ma-rotation-strategy/
 │   │   └── collect_metrics.py      # 合并 Metrics 表
 │   └── visualization/
 │       └── plot_correlation_heatmap.py  # 相关性热力图
-└── scripts/               # 一键运行示例（可选）
-    └── run_backtest.py
+├── scripts/               # 一键运行示例（可选）
+│   └── run_backtest.py
+└── tests/                 # 自动化回归测试
+    └── test_backtest_fixes.py
 ```
 
 ---
@@ -123,20 +125,27 @@ python -m src.analysis.risk_parity_backtest
 python -m src.analysis.rolling_risk_parity_metrics
 ```
 
+### 7. 运行单元测试
+
+```bash
+python -m unittest discover -s tests
+```
+
 ---
 
 ## 策略简述
 
-- **单均线**：价格在均线上方持多（long）、下方持空（short），信号滞后一日避免未来函数。
+- **单均线**：价格在均线上方持多（long）、下方持空（short），单均线及轮动信号均滞后一日执行，避免日内未来函数。
 - **均线池**：在滚动时间窗内按收益与回撤筛选多条均线，构成候选池并修剪。
-- **轮动**：每期按过去若干日收益在均线池中选「当前最优」均线，执行其仓位。
-- **组合**：多标的轮动策略收益作为输入，用风险平价做月度再平衡，得到组合净值与权重。
+- **轮动**：每期按过去若干日收益在均线池中选「当前最优」均线，滞后一日执行其仓位；`lookback` 扫描与轮动方向（`long` / `short`）保持一致。
+- **组合**：多标的轮动策略收益作为输入，采用风险平价做月度再平衡，每月权重严格使用该月首个交易日之前最近 500 个交易日的历史收益协方差估计（无月内未来函数），年化收益按几何复利计算。
 
 ---
 
 ## 注意事项
 
-- 回测结果仅供研究参考，实盘需考虑交易成本、滑点与流动性。
+- 当前代码为研究原型，回测暂未计入手续费、滑点及期货主力合约换月展期调整。
+- 均线池构建与 `lookback` 扫描属于样本内参数敏感性分析，实盘应用前需另做严格的样本外/滚动前向验证。
 - 数据与结果目录可根据需要加入 `.gitignore`（见项目内 `.gitignore` 注释）。
 - Wind 相关代码仅在安装并登录 Wind 后可用，无 Wind 时请使用自有数据放入 `data/raw/` 并保证列名一致。
 
