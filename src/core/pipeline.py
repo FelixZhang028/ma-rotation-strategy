@@ -61,8 +61,8 @@ def run_pipeline(
     pool2 = build_ma_pool_with_tolerance(price2, role="short")
     pool2 = prune_ma_pool(price2, pool2, role="short")
 
-    best_lb1, scan1 = lookback_scan_and_select(price1, pool1)
-    best_lb2, scan2 = lookback_scan_and_select(price2, pool2)
+    best_lb1, scan1 = lookback_scan_and_select(price1, pool1, role="long")
+    best_lb2, scan2 = lookback_scan_and_select(price2, pool2, role="short")
 
     nav1, choice1, pos1 = ma_rotation(price1, pool1, best_lb1, role="long")
     nav2, choice2, pos2 = ma_rotation(price2, pool2, best_lb2, role="short")

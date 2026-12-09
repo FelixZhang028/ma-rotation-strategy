@@ -14,8 +14,14 @@ def max_drawdown(nav: pd.Series) -> float:
 
 
 def annualized_return(returns: pd.Series, periods_per_year=252) -> float:
-    """计算年化收益率"""
-    return (1 + returns.mean()) ** periods_per_year - 1
+    """计算几何年化收益率"""
+    clean = pd.Series(returns).dropna()
+    if len(clean) == 0:
+        return np.nan
+    total_factor = (1 + clean).prod()
+    if total_factor <= 0:
+        return -1.0
+    return float(total_factor ** (periods_per_year / len(clean)) - 1)
 
 
 def annualized_vol(returns: pd.Series, periods_per_year=252) -> float:
@@ -212,21 +218,37 @@ def risk_parity_weights(cov: np.ndarray) -> np.ndarray:
 
 
 def monthly_rebalance_portfolio(rets: pd.DataFrame, window=500):
-    """基于风险平价的月度再平衡组合。返回 (port_nav, weights_df)。"""
+    """基于风险平价的月度再平衡组合。
+
+    每个自然月 `block` 所使用的权重严格由该月首个交易日之前（`< block.index[0]`）
+    最近 `window` 个交易日的历史收益率协方差估计，避免月内未来函数。
+    若该月之前历史样本不足 `window` 条或当月无数据，则跳过该月。
+
+    `weights_df` 以各再平衡生效月首个交易日（`block.index[0]`）为索引，
+    表示对应权重自该交易日起适用于整个自然月。
+
+    返回: (port_nav, weights_df)。
+    """
+    rets = rets.sort_index()
     weights, port_r = {}, pd.Series(index=rets.index, dtype=float)
-    for t, block in rets.resample("ME"):
-        if rets.loc[:t].shape[0] < window:
+    for _, block in rets.resample("ME"):
+        if block.empty:
             continue
-        hist = rets.loc[:t].iloc[-window:]
+        first_day = block.index[0]
+        prior = rets.loc[rets.index < first_day]
+        if prior.shape[0] < window:
+            continue
+        hist = prior.iloc[-window:]
         cov = hist.cov()
         try:
             w = risk_parity_weights(cov.values)
         except Exception:
             w = np.repeat(1.0 / rets.shape[1], rets.shape[1])
-        weights[t] = w
+        weights[first_day] = w
         port_r.loc[block.index] = (block @ w).values
     port_nav = (1 + port_r.fillna(0)).cumprod()
-    weights_df = pd.DataFrame(weights, index=rets.columns).T
+    weights_df = pd.DataFrame.from_dict(weights, orient="index", columns=rets.columns)
+    weights_df.index.name = "DATE"
     return port_nav, weights_df
 
 
@@ -246,11 +268,12 @@ def lookback_scan_and_select(
     pool: list,
     lookbacks=range(30, 260, 5),
     benchmark_series=None,
+    role: str = "long",
 ):
     """扫描不同 lookback，选夏普最大的 lookback。返回 (best_lookback, metrics_df)。"""
     records = []
     for lb in lookbacks:
-        nav, _, _ = ma_rotation(price, pool, lb, benchmark_series=benchmark_series)
+        nav, _, _ = ma_rotation(price, pool, lb, benchmark_series=benchmark_series, role=role)
         m = evaluate_nav_metrics(nav)
         m["lookback"] = lb
         records.append(m)
